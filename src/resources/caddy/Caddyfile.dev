@@ -27,6 +27,15 @@ https://localhost:443, https://growtopia1.com:443, https://www.growtopia1.com:44
 		}
 	}
 
+	# websocket enet bridge for the regrowtopia web client (wss://growtopia1.com/)
+	@websockets {
+		header Connection *Upgrade*
+		header Upgrade *
+	}
+	handle @websockets {
+		reverse_proxy localhost:17903
+	}
+
 	handle {
 		respond 404
 	}
