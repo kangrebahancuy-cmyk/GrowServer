@@ -27,6 +27,15 @@ https://localhost:443, https://growtopia1.com:443, https://www.growtopia1.com:44
         }
     }
 
+    # websocket enet bridge for the regrowtopia web client (wss://growtopia1.com/)
+    @websockets {
+        header Connection *Upgrade*
+        header Upgrade *
+    }
+    handle @websockets {
+        reverse_proxy localhost:17903
+    }
+
     handle {
         respond 404
     }
@@ -75,3 +84,36 @@ cdn.growserver.test {
 http://cdn.growserver.test {
 	redir https://cdn.growserver.test{uri} permanent
 }
+
+# ---------------------------------------------------------------------------
+# Web client production example (growserver-cache website + regrowtopia web
+# client). Point a dedicated public domain at this machine and uncomment:
+#
+# play.yourdomain.com {
+#     @websockets {
+#         header Connection *Upgrade*
+#         header Upgrade *
+#     }
+#     handle @websockets {
+#         reverse_proxy localhost:17903
+#     }
+#
+#     # public status endpoint used by the website status panel
+#     handle /status {
+#         reverse_proxy localhost:17900
+#     }
+#
+#     # 341 MB regrowtopia data package (download it once into
+#     # /var/www/growserver-data/ and serve with CORS for the website origin)
+#     handle_path /data/* {
+#         root * /var/www/growserver-data
+#         header Access-Control-Allow-Origin https://growserver-cache.netlify.app
+#         header Cross-Origin-Resource-Policy cross-origin
+#         file_server
+#     }
+#
+#     handle {
+#         respond 404
+#     }
+# }
+# ---------------------------------------------------------------------------
