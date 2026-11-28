@@ -4,6 +4,13 @@ import { serverManager } from "../game/server/server-manager";
 import { getWebBridgePort, getWebPublicHost, getWebPublicPort, serverConfig } from "../configs/server-config";
 
 /**
+ * Data attached to each bridged WebSocket by `server.upgrade`.
+ */
+interface BridgeWebSocketData {
+  targetPort: number;
+}
+
+/**
  * Runtime state of one bridged web client connection.
  * Each WebSocket is paired with a dedicated connected UDP socket that
  * forwards raw ENet protocol datagrams to the game server.
@@ -73,7 +80,7 @@ function closeSession(ws: object): void {
 export function createWebSocketServer(): void {
   const port = getWebBridgePort();
 
-  Bun.serve({
+  Bun.serve<BridgeWebSocketData>({
     hostname: "0.0.0.0",
     port,
     fetch(request, server) {
@@ -82,7 +89,7 @@ export function createWebSocketServer(): void {
       const isBridgePath = url.pathname === "/" || url.pathname === "/enet" || pathMatch !== null;
 
       if (isBridgePath) {
-        const requestedPort = pathMatch ? Number.parseInt(pathMatch[1], 10) : null;
+        const requestedPort = pathMatch && pathMatch[1] ? Number.parseInt(pointMatch[1], 10) : null;
         const targetPort = resolveTargetPort(requestedPort);
         const requestedProtocols = (request.headers.get("sec-websocket-protocol") ?? "")
           .split(",")
@@ -105,7 +112,7 @@ export function createWebSocketServer(): void {
     },
     websocket: {
       open(ws) {
-        const { targetPort } = ws.data as { targetPort: number };
+        const targetPort = ws.data.targetPort;
         const udp = dgram.createSocket("udp4");
         const session: BridgeSession = { udp, targetPort, closed: false };
         sessions.set(ws, session);
@@ -123,12 +130,7 @@ export function createWebSocketServer(): void {
 
         udp.bind(() => {
           // a connected socket only receives datagrams from the game server
-          udp.connect(targetPort, "127.0.0.1", (err) => {
-            if (err) {
-              logger.error({ err, targetPort }, "web bridge failed to connect to game server");
-              closeSession(ws);
-              return;
-            }
+          udp.connect(targetPort, "127.0.0.1", () => {
             logger.info({ targetPort }, "web client bridged to game server");
           });
         });
@@ -137,11 +139,8 @@ export function createWebSocketServer(): void {
         const session = sessions.get(ws);
         if (!session || session.closed || typeof message === "string") return;
 
-        session.udp.send(message as Buffer, (err) => {
-          if (err) {
-            logger.debug({ err }, "web bridge failed to forward datagram to game server");
-          }
-        });
+        // send failures surface through the socket "error" event
+        session.udp.send(message);
       },
       close(ws) {
         closeSession(ws);
