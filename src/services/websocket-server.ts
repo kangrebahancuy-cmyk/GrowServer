@@ -1,7 +1,7 @@
 import dgram from "node:dgram";
 import { logger } from "../utils/logger";
 import { serverManager } from "../game/server/server-manager";
-import { getWebBridgePort, getWebPublicHost, getWebPublicPort, isWebBridgeEnabled, serverConfig } from "../configs/server-config";
+import { getWebBridgePort, getWebPublicHost, getWebPublicPort, serverConfig } from "../configs/server-config";
 
 /**
  * Runtime state of one bridged web client connection.
@@ -154,5 +154,3 @@ export function createWebSocketServer(): void {
 
   logger.info({ port, publicHost: getWebPublicHost() || "auto", publicPort: getWebPublicPort() }, "websocket enet bridge started");
 }
-
-export { isWebBridgeEnabled };
