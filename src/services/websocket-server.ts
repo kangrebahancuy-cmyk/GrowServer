@@ -89,17 +89,21 @@ export function createWebSocketServer(): void {
       const isBridgePath = url.pathname === "/" || url.pathname === "/enet" || pathMatch !== null;
 
       if (isBridgePath) {
-        const requestedPort = pathMatch && pathMatch[1] ? Number.parseInt(pointMatch[1], 10) : null;
+        const requestedPort = pathMatch && pathMatch[1] ? Number.parseInt(pathMatch[1], 10) : null;
         const targetPort = resolveTargetPort(requestedPort);
         const requestedProtocols = (request.headers.get("sec-websocket-protocol") ?? "")
           .split(",")
           .map((value) => value.trim())
           .filter(Boolean);
+
         // the Emscripten socket shim always requests the "binary" subprotocol
         // and the browser rejects the connection if it is not echoed back
-        const headers = requestedProtocols.includes("binary") ? { "Sec-WebSocket-Protocol": "binary" } : undefined;
+        const upgradeOptions: { data: BridgeWebSocketData; headers?: Record<string, string> } = { data: { targetPort } };
+        if (requestedProtocols.includes("binary")) {
+          upgradeOptions.headers = { "Sec-WebSocket-Protocol": "binary" };
+        }
 
-        if (server.upgrade(request, { data: { targetPort }, headers })) {
+        if (server.upgrade(request, upgradeOptions)) {
           return;
         }
         return new Response("websocket upgrade failed", { status: 400 });
