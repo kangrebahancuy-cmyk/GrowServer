@@ -18,6 +18,12 @@ export interface ServerConfig {
     cdn_server?: string | undefined;
     cdn_server_path?: string | undefined;
   };
+  web?: {
+    enabled?: boolean | undefined;
+    port?: number | undefined;
+    public_host?: string | undefined;
+    public_port?: number | undefined;
+  } | undefined;
 }
 
 const DEFAULT_SERVER_CONFIG: ServerConfig = {
@@ -31,6 +37,12 @@ const DEFAULT_SERVER_CONFIG: ServerConfig = {
     default_cdn_server: "growserver-cache.netlify.app",
     cdn_server: "cdn.growserver.test",
     cdn_server_path: "growtopia/",
+  },
+  web: {
+    enabled: true,
+    port: 17903,
+    public_host: "",
+    public_port: 443,
   },
 };
 
@@ -59,6 +71,20 @@ const DEFAULT_TOML_CONTENT = `# GrowServer Configuration File
 
   # Where it stores the CDN server content.
   cdn_server_path = "growtopia/"
+
+
+[web]
+  # WebSocket ENet bridge for the ReGrowtopia browser client (playable from the growserver-cache website).
+  enabled = true
+
+  # Local port the bridge listens on (ws://127.0.0.1:17903 for local testing, reverse-proxied by Caddy on 443 in production).
+  port = 17903
+
+  # Public host advertised to browser clients in server_data.php. Leave empty to fall back to server.host.
+  public_host = ""
+
+  # Public port advertised to browser clients (443 when the bridge sits behind Caddy TLS).
+  public_port = 443
 `;
 
 let serverConfig: ServerConfig = DEFAULT_SERVER_CONFIG;
@@ -87,6 +113,37 @@ export function getServerAddress(): string {
  */
 export function getLoginDomain(): string {
   return serverConfig?.server?.login_domain || "login.growserver.test";
+}
+
+/**
+ * Checks if the WebSocket ENet bridge for browser clients is enabled.
+ */
+export function isWebBridgeEnabled(): boolean {
+  return serverConfig?.web?.enabled ?? true;
+}
+
+/**
+ * Resolves the local port the WebSocket ENet bridge listens on.
+ */
+export function getWebBridgePort(): number {
+  const port = serverConfig?.web?.port;
+  return Number.isInteger(port) && (port as number) > 0 && (port as number) <= 65535 ? (port as number) : 17903;
+}
+
+/**
+ * Resolves the public host advertised to browser clients in server_data.php.
+ * Falls back to the configured server host when empty.
+ */
+export function getWebPublicHost(): string {
+  return serverConfig?.web?.public_host?.trim() || getServerAddress();
+}
+
+/**
+ * Resolves the public port advertised to browser clients in server_data.php.
+ */
+export function getWebPublicPort(): number {
+  const port = serverConfig?.web?.public_port;
+  return Number.isInteger(port) && (port as number) > 0 && (port as number) <= 65535 ? (port as number) : 443;
 }
 
 /**
@@ -180,6 +237,17 @@ export async function loadServerConfig(): Promise<ServerConfig> {
         ? gameObj["cdn_server_path"].trim()
         : DEFAULT_SERVER_CONFIG.game.cdn_server_path;
 
+    const webObj = (parsed["web"] as Record<string, unknown>) || {};
+    const webEnabled = typeof webObj["enabled"] === "boolean" ? webObj["enabled"] : (DEFAULT_SERVER_CONFIG.web?.enabled ?? true);
+    const rawWebPort = Number(webObj["port"]);
+    const webPort = Number.isInteger(rawWebPort) && rawWebPort > 0 && rawWebPort <= 65535 ? rawWebPort : (DEFAULT_SERVER_CONFIG.web?.port ?? 17903);
+    const webPublicHost = typeof webObj["public_host"] === "string" ? webObj["public_host"].trim() : "";
+    const rawWebPublicPort = Number(webObj["public_port"]);
+    const webPublicPort =
+      Number.isInteger(rawWebPublicPort) && rawWebPublicPort > 0 && rawWebPublicPort <= 65535
+        ? rawWebPublicPort
+        : (DEFAULT_SERVER_CONFIG.web?.public_port ?? 443);
+
     const loadedConfig: ServerConfig = {
       server: {
         host: host || "127.0.0.1",
@@ -191,6 +259,12 @@ export async function loadServerConfig(): Promise<ServerConfig> {
         default_cdn_server: defaultCdnServer,
         cdn_server: cdnServer,
         cdn_server_path: cdnServerPath,
+      },
+      web: {
+        enabled: webEnabled,
+        port: webPort,
+        public_host: webPublicHost,
+        public_port: webPublicPort,
       },
     };
 
