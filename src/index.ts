@@ -4,8 +4,9 @@ import { startGameServer, shutdownGameServer } from "./game";
 import { createHonoServer } from "./services/https-server";
 import { createLoginServer } from "./services/login-server";
 import { createCdnServer } from "./services/cdn-server";
+import { createWebSocketServer } from "./services/websocket-server";
 import { logger } from "./utils/logger";
-import { loadServerConfig } from "./configs/server-config";
+import { isWebBridgeEnabled, loadServerConfig } from "./configs/server-config";
 import { runMigrations } from "./database";
 import { ensureTlsCertificate } from "./utils/tls";
 import { HTTPS } from "./constants";
@@ -95,6 +96,10 @@ async function startServer(): Promise<void> {
     await createHonoServer();
     await createLoginServer();
     await createCdnServer();
+    if (isWebBridgeEnabled()) {
+      // WebSocket ENet bridge for the ReGrowtopia browser client
+      createWebSocketServer();
+    }
     await startGameServer();
 
     logger.info("server ready to use");
