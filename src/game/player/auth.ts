@@ -319,6 +319,11 @@ export class PlayerAuth {
   /**
    * Validates an incoming sub-server transfer token.
    *
+   * Only registered transfer tokens (issued by `prepareTransfer`) are
+   * accepted. A crafted packet with `token|0` must never authenticate a
+   * player: transfer sessions are single-use and expire quickly, and the
+   * account identity always comes from the server-issued session.
+   *
    * @param token - Token passed by the client upon connecting to the sub-server.
    * @param expectedPlayerId - Optional player identifier to match against.
    * @returns true if the transfer token is valid and unexpired.
@@ -329,10 +334,6 @@ export class PlayerAuth {
 
     const session = PlayerAuth.transferTokens.get(checkToken);
     if (!session) {
-      if ((checkToken === "0" || checkToken === "" || checkToken === "undefined") && this.metadata.tankIDName) {
-        this.isAuthenticated = true;
-        return true;
-      }
       return false;
     }
 
