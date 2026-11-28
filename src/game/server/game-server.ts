@@ -12,7 +12,7 @@ import { decodeTextPacket } from "../../utils/text-packet";
 import { TextColor } from "../../utils/text-color";
 import { LOGON_MODE, PACKET_TYPE } from "../../constants";
 import { GameUpdatePacket } from "../packets/game-packet";
-import { PlayerDB, SessionDB } from "../../database/services";
+import { PlayerDB, AccountDB, SessionDB } from "../../database/services";
 import { GameMessageMap } from "../network/game-message-handler";
 import { handleTankPacket } from "../network/tank-handler";
 
@@ -132,6 +132,66 @@ export class GameServer extends EventEmitter {
   }
 
   /**
+   * Authenticates clients that log in with plain GrowID credentials
+   * (`tankIDName` + `tankIDPass`) instead of the webview ltoken flow.
+   *
+   * The ReGrowtopia web client and legacy Growtopia clients show an in-game
+   * login dialog and send their credentials in the initial login packet.
+   * When both fields are present they are verified against the accounts
+   * table (with the legacy players.password fallback), and the player
+   * identity is applied inline so `enter_game` picks it up. Empty
+   * credentials keep the existing guest behavior; a failed check kicks the
+   * player with a console message.
+   */
+  private async handleGrowIdLogin(player: Player, payload: string): Promise<void> {
+    if (!player.auth.parseRaw(payload)) return;
+
+    const growId = player.auth.tankIDName.trim();
+    const password = player.auth.tankIDPass;
+    if (!growId || !password) {
+      // guest login (no saved credentials) keeps the existing behavior
+      return;
+    }
+
+    const accountWithPlayer = await AccountDB.getWithPlayer("credential", growId);
+    let record = accountWithPlayer?.player;
+    let storedPasswordHash = accountWithPlayer?.account.password;
+
+    // legacy player records may only exist in the players table
+    if (!record) {
+      const legacyPlayer = await PlayerDB.getByName(growId);
+      if (legacyPlayer && legacyPlayer.password) {
+        record = legacyPlayer;
+        storedPasswordHash = legacyPlayer.password;
+
+        await AccountDB.create({
+          player_id: legacyPlayer.id,
+          provider_id: "credential",
+          account_id: legacyPlayer.name,
+          password: legacyPlayer.password,
+        }).catch(() => {});
+      }
+    }
+
+    if (!record || !storedPasswordHash || !(await Bun.password.verify(password, storedPasswordHash))) {
+      logger.warn({ id: player.id, growId }, "growid credential login rejected");
+      player.variants.sendOnConsoleMessage(new TextColor().crazyRed("Invalid GrowID or password.").str());
+      player.disconnectLater();
+      return;
+    }
+
+    player.tankIDName = record.name.toLowerCase();
+    player.displayName = record.display_name || record.name;
+    player.playerId = record.id;
+    player.loadFromRecord(record);
+    player.removeStateStatus(PlayerStateFlags.LOGIN_REQUEST);
+    player.addStateStatus(PlayerStateFlags.ENTERING_GAME);
+
+    await SessionDB.create(record.id, { userAgent: "growserver-growid-login", ttlDays: 30 });
+    logger.info({ id: player.id, playerId: record.id, name: record.name }, "player authenticated with growid credentials");
+  }
+
+  /**
    * Decodes one incoming packet and dispatches it to the text or tank handlers.
    */
   private async handlePacket(player: Player, data: Uint8Array): Promise<void> {
@@ -173,6 +233,10 @@ export class GameServer extends EventEmitter {
             // lift the GDPR chat restriction before the logon is accepted
             player.variants.sendOnOverrideGdprFromServer(Math.max(18, text.getInt("player_age", 0, 18)));
             player.variants.sendSuperMain(text.getInt("protocol", 0, 216));
+
+            // web and legacy clients authenticate with plain GrowID
+            // credentials instead of the webview ltoken flow
+            await this.handleGrowIdLogin(player, payload);
           }
 
           if (text.contains("ltoken")) {
